@@ -1,4 +1,4 @@
-const CACHE_NAME = 'offline-alarm-v3';
+const CACHE_NAME = 'offline-alarm-v4';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
