@@ -21,7 +21,7 @@
     }
     .container {
       width: 100%;
-      max-width: 400px;
+      max-width: 420px;
       background: #0d0d0d;
       border: 1px solid #222;
       border-radius: 20px;
@@ -38,8 +38,9 @@
     .status {
       font-size: 0.9rem;
       color: #888;
-      margin-bottom: 24px;
-      min-height: 20px;
+      margin-bottom: 22px;
+      min-height: 24px;
+      line-height: 1.4;
     }
     .control-group {
       margin-bottom: 18px;
@@ -61,12 +62,32 @@
       font-size: 1.2rem;
       outline: none;
     }
+    .days-grid {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      gap: 6px;
+    }
+    .day-btn {
+      padding: 10px 2px;
+      margin-top: 0;
+      font-size: 0.78rem;
+      font-weight: 700;
+      border-radius: 10px;
+      background: #161616;
+      color: #aaa;
+      border: 1px solid #2b2b2b;
+    }
+    .day-btn.active {
+      background: #00ffcc;
+      color: #000;
+      border-color: #00ffcc;
+    }
     button {
       width: 100%;
       padding: 16px;
       border: none;
       border-radius: 12px;
-      font-size: 1.1rem;
+      font-size: 1.05rem;
       font-weight: bold;
       cursor: pointer;
       margin-top: 10px;
@@ -74,6 +95,7 @@
     }
     button:active { transform: scale(0.98); }
     .btn-start { background: #00ffcc; color: #000; }
+    .btn-snooze { background: #ffaa00; color: #000; display: none; }
     .btn-stop { background: #ff3355; color: #fff; display: none; }
     .btn-test { background: #1f1f1f; color: #ccc; font-size: 0.9rem; padding: 12px; }
     .ringing {
@@ -108,20 +130,33 @@
     </div>
 
     <div class="control-group">
+      <label>أيام التكرار (اختياري):</label>
+      <div class="days-grid" id="daysGrid">
+        <button type="button" class="day-btn" data-day="6">سبت</button>
+        <button type="button" class="day-btn" data-day="0">أحد</button>
+        <button type="button" class="day-btn" data-day="1">إثنين</button>
+        <button type="button" class="day-btn" data-day="2">ثلاثاء</button>
+        <button type="button" class="day-btn" data-day="3">أربعاء</button>
+        <button type="button" class="day-btn" data-day="4">خميس</button>
+        <button type="button" class="day-btn" data-day="5">جمعة</button>
+      </div>
+    </div>
+
+    <div class="control-group">
       <label for="toneSelect">اختر النغمة:</label>
       <select id="toneSelect">
-        <option value="./alarm1.mp3">النغمة الأولى (alarm1.wav)</option>
-        <option value="./alarm2.mp3">النغمة الثانية (alarm2.wav)</option>
-        <option value="./alarm3.mp3">النغمة الثالثة (alarm3.wav)</option>
+        <option value="./alarm1.wav">النغمة الأولى (alarm1.wav)</option>
+        <option value="./alarm2.wav">النغمة الثانية (alarm2.wav)</option>
+        <option value="./alarm3.wav">النغمة الثالثة (alarm3.wav)</option>
       </select>
     </div>
 
     <button class="btn-start" id="startBtn">تفعيل المنبه وحماية الخلفية</button>
+    <button class="btn-snooze" id="snoozeBtn">غفوة 5 دقائق (Snooze)</button>
     <button class="btn-stop" id="stopBtn">إيقاف الرنين / إلغاء المنبه</button>
     <button class="btn-test" id="testBtn">تجربة الصوت والإشعار الآن</button>
   </div>
 
-  <!-- مشغل الصوت الرئيسي -->
   <audio id="alarmAudio" loop preload="auto"></audio>
 
   <script>
@@ -130,18 +165,71 @@
     const alarmTimeInput = document.getElementById('alarmTime');
     const toneSelect = document.getElementById('toneSelect');
     const startBtn = document.getElementById('startBtn');
+    const snoozeBtn = document.getElementById('snoozeBtn');
     const stopBtn = document.getElementById('stopBtn');
     const testBtn = document.getElementById('testBtn');
     const alarmAudio = document.getElementById('alarmAudio');
     const card = document.getElementById('card');
     const offlineBadge = document.getElementById('offlineBadge');
+    const dayButtons = Array.from(document.querySelectorAll('.day-btn'));
 
     let targetTimestamp = Number(localStorage.getItem('targetTimestamp')) || null;
+    let selectedDays = JSON.parse(localStorage.getItem('selectedDays') || '[]');
     let isRinging = false;
+    let isSnoozed = localStorage.getItem('isSnoozed') === 'true';
     let audioCtx = null;
     let silentInterval = null;
     let fallbackOscillator = null;
     let wakeLock = null;
+
+    // تهيئة أزرار الأيام المحفوظة
+    function renderSelectedDays() {
+      dayButtons.forEach(btn => {
+        const dayNum = Number(btn.dataset.day);
+        btn.classList.toggle('active', selectedDays.includes(dayNum));
+      });
+    }
+
+    dayButtons.forEach(btn => {
+      btn.addEventListener('click', () => {
+        const dayNum = Number(btn.dataset.day);
+        if (selectedDays.includes(dayNum)) {
+          selectedDays = selectedDays.filter(d => d !== dayNum);
+        } else {
+          selectedDays.push(dayNum);
+          selectedDays.sort((a, b) => a - b);
+        }
+        localStorage.setItem('selectedDays', JSON.stringify(selectedDays));
+        renderSelectedDays();
+      });
+    });
+
+    // حساب أقرب موعد قادم بناءً على الوقت والأيام المختارة
+    function computeNextTimestamp(timeStr, daysList, fromDate = new Date()) {
+      const [hours, minutes] = timeStr.split(':').map(Number);
+
+      if (!daysList || daysList.length === 0) {
+        const next = new Date(fromDate);
+        next.setHours(hours, minutes, 0, 0);
+        if (next.getTime() <= fromDate.getTime()) {
+          next.setDate(next.getDate() + 1);
+        }
+        return next.getTime();
+      }
+
+      let bestTime = null;
+      for (let offset = 0; offset <= 7; offset++) {
+        const candidate = new Date(fromDate);
+        candidate.setDate(fromDate.getDate() + offset);
+        candidate.setHours(hours, minutes, 0, 0);
+
+        if (daysList.includes(candidate.getDay()) && candidate.getTime() > fromDate.getTime()) {
+          bestTime = candidate.getTime();
+          break;
+        }
+      }
+      return bestTime;
+    }
 
     // 1. تسجيل الـ Service Worker للعمل بدون نت
     if ('serviceWorker' in navigator) {
@@ -166,10 +254,14 @@
       }
     }, 500);
 
-    // 3. استرجاع حالة المنبه لو الصفحة اتقفلت واتفتحت تاني
+    // 3. استرجاع الحالة عند فتح الصفحة
     window.addEventListener('load', () => {
+      const savedTime = localStorage.getItem('alarmTime');
       const savedTone = localStorage.getItem('selectedTone');
+
+      if (savedTime) alarmTimeInput.value = savedTime;
       if (savedTone) toneSelect.value = savedTone;
+      renderSelectedDays();
 
       if (targetTimestamp) {
         if (Date.now() >= targetTimestamp) {
@@ -188,12 +280,12 @@
       if (audioCtx.state === 'suspended') {
         audioCtx.resume();
       }
-      // توليد نبضة صامتة كل 10 ثواني لإبقاء خيط الصوت نشطاً
+      if (silentInterval) clearInterval(silentInterval);
       silentInterval = setInterval(() => {
         if (!audioCtx) return;
         const osc = audioCtx.createOscillator();
         const gain = audioCtx.createGain();
-        gain.gain.value = 0.0001; // صوت غير مسموع نهائياً
+        gain.gain.value = 0.0001;
         osc.connect(gain);
         gain.connect(audioCtx.destination);
         osc.start();
@@ -205,7 +297,7 @@
       if (silentInterval) clearInterval(silentInterval);
     }
 
-    // 5. طلب منع قفل الشاشة لو التطبيق مفتوح
+    // 5. منع قفل الشاشة لو التطبيق مفتوح
     async function requestWakeLock() {
       try {
         if ('wakeLock' in navigator) {
@@ -221,30 +313,27 @@
         return;
       }
 
-      // طلب إذن الإشعارات
       if ('Notification' in window && Notification.permission !== 'granted') {
         await Notification.requestPermission();
       }
 
-      // فك قفل الصوت بضغطة المستخدم
       alarmAudio.src = toneSelect.value;
       alarmAudio.load();
       startBackgroundKeepAlive();
       requestWakeLock();
 
-      // حساب الوقت المستهدف
-      const [hours, minutes] = alarmTimeInput.value.split(':').map(Number);
-      const now = new Date();
-      const target = new Date();
-      target.setHours(hours, minutes, 0, 0);
-
-      if (target.getTime() <= now.getTime()) {
-        target.setDate(target.getDate() + 1); // لليوم التالي لو الوقت عدى
+      const nextTs = computeNextTimestamp(alarmTimeInput.value, selectedDays, new Date());
+      if (!nextTs) {
+        alert('تعذر حساب موعد المنبه.');
+        return;
       }
 
-      targetTimestamp = target.getTime();
-      localStorage.setItem('targetTimestamp', targetTimestamp);
+      isSnoozed = false;
+      targetTimestamp = nextTs;
+      localStorage.setItem('alarmTime', alarmTimeInput.value);
+      localStorage.setItem('targetTimestamp', String(targetTimestamp));
       localStorage.setItem('selectedTone', toneSelect.value);
+      localStorage.setItem('isSnoozed', 'false');
 
       updateActiveUI();
     });
@@ -252,10 +341,27 @@
     function updateActiveUI() {
       const dateObj = new Date(targetTimestamp);
       const timeStr = dateObj.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-      statusText.textContent = `المنبه مضبوط على الساعة ${timeStr} (لا تغلق التاب بالكامل من الذاكرة)`;
+      const modeLabel = isSnoozed
+        ? 'وضع غفوة (5 دقائق)'
+        : (selectedDays.length > 0 ? 'متكرر حسب الأيام المختارة' : 'لمرة واحدة');
+
+      statusText.textContent = `مضبوط على ${timeStr} (${modeLabel}) — لا تغلق التاب من الذاكرة`;
       statusText.style.color = '#00ffcc';
       startBtn.style.display = 'none';
+      snoozeBtn.style.display = 'none';
       stopBtn.style.display = 'block';
+    }
+
+    // إيقاف الصوت والاهتزاز فقط دون مسح الجدولة
+    function silenceSoundOnly() {
+      alarmAudio.pause();
+      alarmAudio.currentTime = 0;
+      if (fallbackOscillator) {
+        clearInterval(fallbackOscillator);
+        fallbackOscillator = null;
+      }
+      if ('vibrate' in navigator) navigator.vibrate(0);
+      card.classList.remove('ringing');
     }
 
     // 7. إطلاق الرنين
@@ -265,13 +371,13 @@
       statusText.textContent = 'المنبه يرن الآن!';
       statusText.style.color = '#ff3355';
       startBtn.style.display = 'none';
+      snoozeBtn.style.display = 'block';
       stopBtn.style.display = 'block';
 
-      // إرسال إشعار النظام
       if ('Notification' in window && Notification.permission === 'granted') {
         navigator.serviceWorker.ready.then(reg => {
           reg.showNotification('المنبه يرن الآن!', {
-            body: 'اضغط لإيقاف المنبه',
+            body: 'اضغط لفتح المنبه وإيقافه أو عمل غفوة 5 دقائق',
             vibrate: [500, 200, 500, 200, 500],
             requireInteraction: true,
             tag: 'alarm-ring'
@@ -279,12 +385,10 @@
         });
       }
 
-      // اهتزاز الجهاز لو مدعوم
       if ('vibrate' in navigator) {
         navigator.vibrate([1000, 500, 1000, 500, 1000]);
       }
 
-      // تشغيل ملف MP3 مع خطة بديلة لو الملف فشل
       alarmAudio.src = toneSelect.value;
       alarmAudio.volume = 1.0;
       alarmAudio.play().catch(() => {
@@ -292,10 +396,11 @@
       });
     }
 
-    // 8. صوت طوارئ بديل لو ملف MP3 ما اشتغلش
+    // 8. صوت طوارئ بديل لو ملف WAV ما اشتغلش
     function startFallbackBeep() {
       if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
       if (audioCtx.state === 'suspended') audioCtx.resume();
+      if (fallbackOscillator) clearInterval(fallbackOscillator);
 
       fallbackOscillator = setInterval(() => {
         const osc = audioCtx.createOscillator();
@@ -310,25 +415,43 @@
       }, 600);
     }
 
-    // 9. إيقاف المنبه
-    stopBtn.addEventListener('click', () => {
+    // 9. زر الغفوة 5 دقائق (Snooze)
+    snoozeBtn.addEventListener('click', () => {
+      silenceSoundOnly();
       isRinging = false;
+      isSnoozed = true;
+      targetTimestamp = Date.now() + (5 * 60 * 1000);
+      localStorage.setItem('targetTimestamp', String(targetTimestamp));
+      localStorage.setItem('isSnoozed', 'true');
+      startBackgroundKeepAlive();
+      updateActiveUI();
+    });
+
+    // 10. إيقاف المنبه أو إعادة جدولته للأيام المختارة
+    stopBtn.addEventListener('click', () => {
+      silenceSoundOnly();
+      isRinging = false;
+      isSnoozed = false;
+      localStorage.setItem('isSnoozed', 'false');
+
+      const savedTime = localStorage.getItem('alarmTime') || alarmTimeInput.value;
+      if (selectedDays.length > 0 && savedTime) {
+        const nextTs = computeNextTimestamp(savedTime, selectedDays, new Date(Date.now() + 1000));
+        if (nextTs) {
+          targetTimestamp = nextTs;
+          localStorage.setItem('targetTimestamp', String(targetTimestamp));
+          startBackgroundKeepAlive();
+          updateActiveUI();
+          return;
+        }
+      }
+
       targetTimestamp = null;
       localStorage.removeItem('targetTimestamp');
-      
-      alarmAudio.pause();
-      alarmAudio.currentTime = 0;
       stopBackgroundKeepAlive();
-
-      if (fallbackOscillator) {
-        clearInterval(fallbackOscillator);
-        fallbackOscillator = null;
-      }
-      if ('vibrate' in navigator) navigator.vibrate(0);
-
-      card.classList.remove('ringing');
       statusText.textContent = 'تم إيقاف المنبه';
       statusText.style.color = '#888';
+      snoozeBtn.style.display = 'none';
       stopBtn.style.display = 'none';
       startBtn.style.display = 'block';
     });
