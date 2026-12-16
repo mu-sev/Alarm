@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#000000">
+  <title>منبه الطوارئ الأوفلاين</title>
+  <link rel="manifest" href="./manifest.json">
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+    body {
+      background-color: #000000;
+      color: #ffffff;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      padding: 20px;
+      text-align: center;
+    }
+    .container {
+      width: 100%;
+      max-width: 400px;
+      background: #0d0d0d;
+      border: 1px solid #222;
+      border-radius: 20px;
+      padding: 24px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.8);
+    }
+    .clock {
+      font-size: 3rem;
+      font-weight: 800;
+      letter-spacing: 2px;
+      margin-bottom: 8px;
+      color: #00ffcc;
+    }
+    .status {
+      font-size: 0.9rem;
+      color: #888;
+      margin-bottom: 24px;
+      min-height: 20px;
+    }
+    .control-group {
+      margin-bottom: 18px;
+      text-align: right;
+    }
+    label {
+      display: block;
+      font-size: 0.85rem;
+      color: #aaa;
+      margin-bottom: 8px;
+    }
+    input[type="time"], select {
+      width: 100%;
+      padding: 14px;
+      background: #161616;
+      border: 1px solid #333;
+      border-radius: 12px;
+      color: #fff;
+      font-size: 1.2rem;
+      outline: none;
+    }
+    button {
+      width: 100%;
+      padding: 16px;
+      border: none;
+      border-radius: 12px;
+      font-size: 1.1rem;
+      font-weight: bold;
+      cursor: pointer;
+      margin-top: 10px;
+      transition: transform 0.1s;
+    }
+    button:active { transform: scale(0.98); }
+    .btn-start { background: #00ffcc; color: #000; }
+    .btn-stop { background: #ff3355; color: #fff; display: none; }
+    .btn-test { background: #1f1f1f; color: #ccc; font-size: 0.9rem; padding: 12px; }
+    .ringing {
+      animation: pulse 0.6s infinite alternate;
+      border-color: #ff3355;
+    }
+    @keyframes pulse {
+      from { box-shadow: 0 0 10px #ff3355; }
+      to { box-shadow: 0 0 35px #ff3355; }
+    }
+    .badge {
+      display: inline-block;
+      padding: 4px 10px;
+      border-radius: 20px;
+      font-size: 0.75rem;
+      background: #1a1a1a;
+      color: #00ffcc;
+      margin-bottom: 15px;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="container" id="card">
+    <div class="badge" id="offlineBadge">جاري تجهيز وضع الأوفلاين...</div>
+    <div class="clock" id="liveClock">00:00:00</div>
+    <div class="status" id="statusText">لم يتم ضبط منبه</div>
+
+    <div class="control-group">
+      <label for="alarmTime">اختر وقت المنبه:</label>
+      <input type="time" id="alarmTime" required>
+    </div>
+
+    <div class="control-group">
+      <label for="toneSelect">اختر النغمة:</label>
+      <select id="toneSelect">
+        <option value="./alarm1.mp3">النغمة الأولى (alarm1.mp3)</option>
+        <option value="./alarm2.mp3">النغمة الثانية (alarm2.mp3)</option>
+        <option value="./alarm3.mp3">النغمة الثالثة (alarm3.mp3)</option>
+      </select>
+    </div>
+
+    <button class="btn-start" id="startBtn">تفعيل المنبه وحماية الخلفية</button>
+    <button class="btn-stop" id="stopBtn">إيقاف الرنين / إلغاء المنبه</button>
+    <button class="btn-test" id="testBtn">تجربة الصوت والإشعار الآن</button>
+  </div>
+
+  <!-- مشغل الصوت الرئيسي -->
+  <audio id="alarmAudio" loop preload="auto"></audio>
+
+  <script>
+    const liveClock = document.getElementById('liveClock');
+    const statusText = document.getElementById('statusText');
+    const alarmTimeInput = document.getElementById('alarmTime');
+    const toneSelect = document.getElementById('toneSelect');
+    const startBtn = document.getElementById('startBtn');
+    const stopBtn = document.getElementById('stopBtn');
+    const testBtn = document.getElementById('testBtn');
+    const alarmAudio = document.getElementById('alarmAudio');
+    const card = document.getElementById('card');
+    const offlineBadge = document.getElementById('offlineBadge');
+
+    let targetTimestamp = Number(localStorage.getItem('targetTimestamp')) || null;
+    let isRinging = false;
+    let audioCtx = null;
+    let silentInterval = null;
+    let fallbackOscillator = null;
+    let wakeLock = null;
+
+    // 1. تسجيل الـ Service Worker للعمل بدون نت
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('./sw.js')
+        .then(() => {
+          offlineBadge.textContent = 'جاهز للعمل بدون إنترنت ✓';
+        })
+        .catch(() => {
+          offlineBadge.textContent = 'وضع المتصفح العادي';
+        });
+    }
+
+    // 2. تحديث الساعة الحية وفحص المنبه كل نصف ثانية
+    setInterval(() => {
+      const now = new Date();
+      liveClock.textContent = now.toLocaleTimeString('en-GB');
+
+      if (targetTimestamp && !isRinging) {
+        if (Date.now() >= targetTimestamp) {
+          triggerAlarm();
+        }
+      }
+    }, 500);
+
+    // 3. استرجاع حالة المنبه لو الصفحة اتقفلت واتفتحت تاني
+    window.addEventListener('load', () => {
+      const savedTone = localStorage.getItem('selectedTone');
+      if (savedTone) toneSelect.value = savedTone;
+
+      if (targetTimestamp) {
+        if (Date.now() >= targetTimestamp) {
+          triggerAlarm();
+        } else {
+          updateActiveUI();
+        }
+      }
+    });
+
+    // 4. منع تجميد المتصفح في الخلفية عبر نبضة صوتية صامتة
+    function startBackgroundKeepAlive() {
+      if (!audioCtx) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      }
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+      // توليد نبضة صامتة كل 10 ثواني لإبقاء خيط الصوت نشطاً
+      silentInterval = setInterval(() => {
+        if (!audioCtx) return;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        gain.gain.value = 0.0001; // صوت غير مسموع نهائياً
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + 0.1);
+      }, 10000);
+    }
+
+    function stopBackgroundKeepAlive() {
+      if (silentInterval) clearInterval(silentInterval);
+    }
+
+    // 5. طلب منع قفل الشاشة لو التطبيق مفتوح
+    async function requestWakeLock() {
+      try {
+        if ('wakeLock' in navigator) {
+          wakeLock = await navigator.wakeLock.request('screen');
+        }
+      } catch (err) {}
+    }
+
+    // 6. تفعيل المنبه
+    startBtn.addEventListener('click', async () => {
+      if (!alarmTimeInput.value) {
+        alert('اختر الوقت أولاً!');
+        return;
+      }
+
+      // طلب إذن الإشعارات
+      if ('Notification' in window && Notification.permission !== 'granted') {
+        await Notification.requestPermission();
+      }
+
+      // فك قفل الصوت بضغطة المستخدم
+      alarmAudio.src = toneSelect.value;
+      alarmAudio.load();
+      startBackgroundKeepAlive();
+      requestWakeLock();
+
+      // حساب الوقت المستهدف
+      const [hours, minutes] = alarmTimeInput.value.split(':').map(Number);
+      const now = new Date();
+      const target = new Date();
+      target.setHours(hours, minutes, 0, 0);
+
+      if (target.getTime() <= now.getTime()) {
+        target.setDate(target.getDate() + 1); // لليوم التالي لو الوقت عدى
+      }
+
+      targetTimestamp = target.getTime();
+      localStorage.setItem('targetTimestamp', targetTimestamp);
+      localStorage.setItem('selectedTone', toneSelect.value);
+
+      updateActiveUI();
+    });
+
+    function updateActiveUI() {
+      const dateObj = new Date(targetTimestamp);
+      const timeStr = dateObj.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      statusText.textContent = `المنبه مضبوط على الساعة ${timeStr} (لا تغلق التاب بالكامل من الذاكرة)`;
+      statusText.style.color = '#00ffcc';
+      startBtn.style.display = 'none';
+      stopBtn.style.display = 'block';
+    }
+
+    // 7. إطلاق الرنين
+    function triggerAlarm() {
+      isRinging = true;
+      card.classList.add('ringing');
+      statusText.textContent = 'المنبه يرن الآن!';
+      statusText.style.color = '#ff3355';
+      startBtn.style.display = 'none';
+      stopBtn.style.display = 'block';
+
+      // إرسال إشعار النظام
+      if ('Notification' in window && Notification.permission === 'granted') {
+        navigator.serviceWorker.ready.then(reg => {
+          reg.showNotification('المنبه يرن الآن!', {
+            body: 'اضغط لإيقاف المنبه',
+            vibrate: [500, 200, 500, 200, 500],
+            requireInteraction: true,
+            tag: 'alarm-ring'
+          });
+        });
+      }
+
+      // اهتزاز الجهاز لو مدعوم
+      if ('vibrate' in navigator) {
+        navigator.vibrate([1000, 500, 1000, 500, 1000]);
+      }
+
+      // تشغيل ملف MP3 مع خطة بديلة لو الملف فشل
+      alarmAudio.src = toneSelect.value;
+      alarmAudio.volume = 1.0;
+      alarmAudio.play().catch(() => {
+        startFallbackBeep();
+      });
+    }
+
+    // 8. صوت طوارئ بديل لو ملف MP3 ما اشتغلش
+    function startFallbackBeep() {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+
+      fallbackOscillator = setInterval(() => {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(880, audioCtx.currentTime);
+        gain.gain.setValueAtTime(0.5, audioCtx.currentTime);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + 0.3);
+      }, 600);
+    }
+
+    // 9. إيقاف المنبه
+    stopBtn.addEventListener('click', () => {
+      isRinging = false;
+      targetTimestamp = null;
+      localStorage.removeItem('targetTimestamp');
+      
+      alarmAudio.pause();
+      alarmAudio.currentTime = 0;
+      stopBackgroundKeepAlive();
+
+      if (fallbackOscillator) {
+        clearInterval(fallbackOscillator);
+        fallbackOscillator = null;
+      }
+      if ('vibrate' in navigator) navigator.vibrate(0);
+
+      card.classList.remove('ringing');
+      statusText.textContent = 'تم إيقاف المنبه';
+      statusText.style.color = '#888';
+      stopBtn.style.display = 'none';
+      startBtn.style.display = 'block';
+    });
+
+    // زر التجربة
+    testBtn.addEventListener('click', () => {
+      if (isRinging) return;
+      triggerAlarm();
+    });
+  </script>
+</body>
+</html>
