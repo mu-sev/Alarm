@@ -1,4 +1,4 @@
-const CACHE_NAME = 'offline-alarm-v1';
+const CACHE_NAME = 'offline-alarm-v3';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
@@ -8,11 +8,9 @@ const ASSETS_TO_CACHE = [
   './alarm3.wav'
 ];
 
-// تثبيت وتخزين كل الملفات والنغمات
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
-      // نستخدم addAll مع تجاهل أي ملف صوتي ناقص عشان مايعطلش التثبيت
       return Promise.allSettled(
         ASSETS_TO_CACHE.map(url => cache.add(url))
       );
@@ -21,7 +19,6 @@ self.addEventListener('install', (event) => {
   self.skipWaiting();
 });
 
-// تفعيل الكاش الجديد ومسح القديم
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) => {
@@ -33,7 +30,6 @@ self.addEventListener('activate', (event) => {
   self.clients.claim();
 });
 
-// جلب الملفات من الكاش أولاً (أوفلاين 100%)
 self.addEventListener('fetch', (event) => {
   event.respondWith(
     caches.match(event.request).then((cachedResponse) => {
@@ -42,7 +38,6 @@ self.addEventListener('fetch', (event) => {
   );
 });
 
-// فتح التطبيق عند الضغط على الإشعار
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   event.waitUntil(
