@@ -3,9 +3,9 @@ const ASSETS_TO_CACHE = [
   './',
   './index.html',
   './manifest.json',
-  './alarm1.mp3',
-  './alarm2.mp3',
-  './alarm3.mp3'
+  './alarm1.wav',
+  './alarm2.wav',
+  './alarm3.wav'
 ];
 
 // تثبيت وتخزين كل الملفات والنغمات
