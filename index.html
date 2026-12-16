@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <meta name="theme-color" content="#000000">
-  <title>منبه الطوارئ المتعدد</title>
+  <title>منبه الطوارئ المتعدد - النسخة النهائية</title>
   <link rel="manifest" href="./manifest.json">
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
@@ -51,9 +51,10 @@
       font-size: 0.85rem;
       color: #888;
       margin-top: 4px;
+      line-height: 1.4;
     }
 
-    /* لوحة الرنين النشط */
+    /* لوحة الرنين النشط والتحدي الحسابي */
     .ringing-panel {
       display: none;
       background: #1a050a;
@@ -65,8 +66,56 @@
       animation: pulse 0.6s infinite alternate;
     }
     .ringing-panel.active { display: block; }
-    .ringing-title { font-size: 1.3rem; font-weight: 800; color: #ff3355; margin-bottom: 6px; }
-    .ringing-sub { font-size: 0.9rem; color: #ddd; margin-bottom: 14px; }
+    .ringing-title { font-size: 1.3rem; font-weight: 800; color: #ff3355; margin-bottom: 4px; }
+    .ringing-sub { font-size: 0.88rem; color: #ddd; margin-bottom: 12px; }
+
+    .math-box {
+      background: #0e0e0e;
+      border: 1px solid #333;
+      border-radius: 12px;
+      padding: 12px;
+      margin-bottom: 12px;
+    }
+    .math-question {
+      font-size: 1.5rem;
+      font-weight: 800;
+      color: #00ffcc;
+      direction: ltr;
+      margin-bottom: 10px;
+    }
+    .math-row {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 8px;
+      align-items: center;
+    }
+    input[type="number"].math-input {
+      width: 100%;
+      padding: 11px;
+      background: #181818;
+      border: 1px solid #444;
+      border-radius: 10px;
+      color: #fff;
+      font-size: 1.1rem;
+      text-align: center;
+      outline: none;
+    }
+    .btn-refresh-math {
+      background: #222;
+      color: #ccc;
+      border: 1px solid #383838;
+      border-radius: 10px;
+      padding: 11px 12px;
+      font-size: 0.82rem;
+      font-weight: bold;
+      cursor: pointer;
+    }
+    .math-feedback {
+      font-size: 0.8rem;
+      color: #ff6b81;
+      min-height: 18px;
+      margin-top: 6px;
+    }
     .ringing-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 
     @keyframes pulse {
@@ -140,6 +189,14 @@
     .btn-snooze { background: #ffaa00; color: #000; }
     .btn-stop { background: #ff3355; color: #fff; }
     .btn-test { background: #1a1a1a; color: #bbb; font-size: 0.85rem; padding: 10px; margin-top: 8px; }
+    .btn-blackout {
+      background: #111111;
+      color: #00ffcc;
+      border: 1px solid #262626;
+      font-size: 0.85rem;
+      padding: 11px;
+      margin-top: 8px;
+    }
 
     /* قائمة المنبهات */
     .list-header {
@@ -192,7 +249,6 @@
       align-items: center;
       gap: 10px;
     }
-    /* زر التبديل Switch */
     .switch {
       position: relative;
       width: 46px;
@@ -237,6 +293,41 @@
       font-size: 0.85rem;
       padding: 20px 0;
     }
+
+    /* وضع الشاشة السوداء الداكنة */
+    .blackout-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: #000000;
+      z-index: 9999;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 20px;
+    }
+    .blackout-overlay.active { display: flex; }
+    .blackout-clock {
+      font-size: 2.4rem;
+      font-weight: 700;
+      color: #1c473e;
+      margin-bottom: 10px;
+    }
+    .blackout-info {
+      font-size: 0.85rem;
+      color: #2b2b2b;
+      margin-bottom: 24px;
+    }
+    .btn-exit-blackout {
+      background: #0a0a0a;
+      color: #444;
+      border: 1px solid #1a1a1a;
+      padding: 10px 18px;
+      border-radius: 10px;
+      font-size: 0.85rem;
+      cursor: pointer;
+    }
   </style>
 </head>
 <body>
@@ -248,13 +339,23 @@
       <div class="global-status" id="globalStatus">لا توجد منبهات مفعّلة</div>
     </div>
 
-    <!-- لوحة التحكم وقت الرنين -->
+    <!-- لوحة التحكم وقت الرنين والتحدي الحسابي -->
     <div class="ringing-panel" id="ringingPanel">
       <div class="ringing-title" id="ringingTitle">المنبه يرن الآن!</div>
-      <div class="ringing-sub" id="ringingSub">حان الموعد</div>
+      <div class="ringing-sub" id="ringingSub">حل المسألة لإيقاف المنبه</div>
+
+      <div class="math-box">
+        <div class="math-question" id="mathQuestion">12 + 8 = ?</div>
+        <div class="math-row">
+          <input type="number" class="math-input" id="mathAnswerInput" placeholder="اكتب الناتج">
+          <button type="button" class="btn-refresh-math" id="refreshMathBtn">مسألة جديدة</button>
+        </div>
+        <div class="math-feedback" id="mathFeedback"></div>
+      </div>
+
       <div class="ringing-actions">
         <button class="btn btn-snooze" id="snoozeBtn">غفوة 5 دقائق</button>
-        <button class="btn btn-stop" id="stopBtn">إيقاف المنبه</button>
+        <button class="btn btn-stop" id="stopBtn">تأكيد وإيقاف</button>
       </div>
     </div>
 
@@ -292,15 +393,23 @@
       </div>
 
       <button class="btn btn-add" id="addAlarmBtn">+ حفظ وتفعيل المنبه</button>
-      <button class="btn btn-test" id="testBtn">تجربة الصوت والإشعار الآن</button>
+      <button class="btn btn-test" id="testBtn">تجربة الصوت والتحدي الآن</button>
+      <button type="button" class="btn btn-blackout" id="blackoutBtn">وضع الشاشة السوداء (إبقاء الجهاز صاحياً)</button>
     </div>
 
     <!-- قائمة المنبهات المحفوظة -->
     <div class="list-header">
       <span>المنبهات المحفوظة</span>
-      <span id="alarmsCount">0</span>
+      <span id="alarmsCount">0 منبه</span>
     </div>
     <div class="alarms-list" id="alarmsList"></div>
+  </div>
+
+  <!-- طبقة الشاشة السوداء -->
+  <div class="blackout-overlay" id="blackoutOverlay">
+    <div class="blackout-clock" id="blackoutClock">00:00:00</div>
+    <div class="blackout-info" id="blackoutInfo">وضع الانتظار النشط</div>
+    <button type="button" class="btn-exit-blackout" id="exitBlackoutBtn">إلغاء وضع الشاشة السوداء</button>
   </div>
 
   <audio id="alarmAudio" loop preload="auto"></audio>
@@ -315,11 +424,20 @@
     const toneSelect = document.getElementById('toneSelect');
     const addAlarmBtn = document.getElementById('addAlarmBtn');
     const testBtn = document.getElementById('testBtn');
+    const blackoutBtn = document.getElementById('blackoutBtn');
+    const blackoutOverlay = document.getElementById('blackoutOverlay');
+    const blackoutClock = document.getElementById('blackoutClock');
+    const blackoutInfo = document.getElementById('blackoutInfo');
+    const exitBlackoutBtn = document.getElementById('exitBlackoutBtn');
     const alarmsListEl = document.getElementById('alarmsList');
     const alarmsCountEl = document.getElementById('alarmsCount');
     const ringingPanel = document.getElementById('ringingPanel');
     const ringingTitle = document.getElementById('ringingTitle');
     const ringingSub = document.getElementById('ringingSub');
+    const mathQuestionEl = document.getElementById('mathQuestion');
+    const mathAnswerInput = document.getElementById('mathAnswerInput');
+    const refreshMathBtn = document.getElementById('refreshMathBtn');
+    const mathFeedbackEl = document.getElementById('mathFeedback');
     const snoozeBtn = document.getElementById('snoozeBtn');
     const stopBtn = document.getElementById('stopBtn');
     const alarmAudio = document.getElementById('alarmAudio');
@@ -328,10 +446,40 @@
     let alarms = JSON.parse(localStorage.getItem('multiAlarms') || '[]');
     let formSelectedDays = [];
     let activeRingingAlarmId = null;
+    let currentMathAnswer = null;
     let audioCtx = null;
     let silentInterval = null;
     let fallbackOscillator = null;
     let wakeLock = null;
+    const preAlertShownIds = new Set();
+
+    // توليد مسألة حسابية بسيطة
+    function generateMathChallenge() {
+      const ops = ['+', '-', '×'];
+      const op = ops[Math.floor(Math.random() * ops.length)];
+      let a, b, ans;
+
+      if (op === '+') {
+        a = Math.floor(Math.random() * 25) + 10;
+        b = Math.floor(Math.random() * 25) + 5;
+        ans = a + b;
+      } else if (op === '-') {
+        a = Math.floor(Math.random() * 35) + 15;
+        b = Math.floor(Math.random() * 14) + 1;
+        ans = a - b;
+      } else {
+        a = Math.floor(Math.random() * 9) + 3;
+        b = Math.floor(Math.random() * 9) + 2;
+        ans = a * b;
+      }
+
+      currentMathAnswer = ans;
+      mathQuestionEl.textContent = `${a} ${op} ${b} = ?`;
+      mathAnswerInput.value = '';
+      mathFeedbackEl.textContent = '';
+    }
+
+    refreshMathBtn.addEventListener('click', generateMathChallenge);
 
     // 1. تسجيل Service Worker
     if ('serviceWorker' in navigator) {
@@ -383,7 +531,7 @@
       renderAlarms();
     }
 
-    // 4. حماية الخلفية طول ما فيه منبه واحد مفعّل على الأقل
+    // 4. حماية الخلفية وإبقاء الشاشة صاحية عند وجود منبهات مفعّلة
     function updateBackgroundProtection() {
       const activeAlarms = alarms.filter(a => a.enabled && a.nextTimestamp);
       if (activeAlarms.length > 0) {
@@ -402,11 +550,11 @@
 
     function startBackgroundKeepAlive() {
       if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-      if (audioCtx.state === 'suspended') audioCtx.resume();
+      if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
       if (silentInterval) return;
 
       silentInterval = setInterval(() => {
-        if (!audioCtx) return;
+        if (!audioCtx || audioCtx.state !== 'running') return;
         const osc = audioCtx.createOscillator();
         const gain = audioCtx.createGain();
         gain.gain.value = 0.0001;
@@ -433,7 +581,35 @@
       } catch (err) {}
     }
 
-    // 5. إضافة منبه جديد للقائمة
+    // 5. تنبيه تحضيري قبل 5 دقائق
+    function checkPreAlert(nowMs) {
+      const fiveMinutesMs = 5 * 60 * 1000;
+      alarms.forEach(alarm => {
+        if (!alarm.enabled || !alarm.nextTimestamp || activeRingingAlarmId) return;
+        const diff = alarm.nextTimestamp - nowMs;
+        const alertKey = `${alarm.id}-${alarm.nextTimestamp}`;
+        if (diff > 0 && diff <= fiveMinutesMs && diff >= (fiveMinutesMs - 5000)) {
+          if (!preAlertShownIds.has(alertKey)) {
+            preAlertShownIds.add(alertKey);
+            requestWakeLock();
+            globalStatus.textContent = `تحضير: باقي 5 دقائق على منبه (${alarm.label})`;
+            globalStatus.style.color = '#ffaa00';
+
+            if ('Notification' in window && Notification.permission === 'granted') {
+              navigator.serviceWorker.ready.then(reg => {
+                reg.showNotification(`تنبيه تحضيري: ${alarm.label}`, {
+                  body: `باقي 5 دقائق على موعد المنبه (${alarm.time})`,
+                  silent: true,
+                  tag: 'pre-alarm-' + alarm.id
+                });
+              });
+            }
+          }
+        }
+      });
+    }
+
+    // 6. إضافة منبه جديد للقائمة
     addAlarmBtn.addEventListener('click', async () => {
       if (!alarmTimeInput.value) {
         alert('اختر وقت المنبه أولاً!');
@@ -444,7 +620,6 @@
         await Notification.requestPermission();
       }
 
-      // فك قفل الصوت بلمسة المستخدم
       alarmAudio.src = toneSelect.value;
       alarmAudio.load();
 
@@ -463,13 +638,12 @@
       alarms.push(newAlarm);
       saveAlarms();
 
-      // تفريغ الاسم والأيام بعد الإضافة
       alarmLabelInput.value = '';
       formSelectedDays = [];
       dayButtons.forEach(b => b.classList.remove('active'));
     });
 
-    // 6. رسم قائمة المنبهات
+    // 7. رسم قائمة المنبهات
     function renderAlarms() {
       alarmsCountEl.textContent = `${alarms.length} منبه`;
       if (alarms.length === 0) {
@@ -477,7 +651,6 @@
         return;
       }
 
-      // ترتيب حسب الوقت
       const sorted = [...alarms].sort((a, b) => a.time.localeCompare(b.time));
 
       alarmsListEl.innerHTML = sorted.map(alarm => {
@@ -508,7 +681,6 @@
       }).join('');
     }
 
-    // تشغيل أو إيقاف منبه محدد
     window.toggleAlarm = function(id) {
       const alarm = alarms.find(a => a.id === id);
       if (!alarm) return;
@@ -518,22 +690,23 @@
         alarm.nextTimestamp = computeNextTimestamp(alarm.time, alarm.days, new Date());
       } else {
         alarm.nextTimestamp = null;
-        if (activeRingingAlarmId === id) stopCurrentRinging();
+        if (activeRingingAlarmId === id) forceStopRingingState();
       }
       saveAlarms();
     };
 
-    // حذف منبه
     window.deleteAlarm = function(id) {
-      if (activeRingingAlarmId === id) stopCurrentRinging();
+      if (activeRingingAlarmId === id) forceStopRingingState();
       alarms = alarms.filter(a => a.id !== id);
       saveAlarms();
     };
 
-    // 7. فحص الساعة وكل المنبهات كل نصف ثانية
+    // 8. فحص الساعة وكل المنبهات كل نصف ثانية
     setInterval(() => {
       const now = Date.now();
       liveClock.textContent = new Date(now).toLocaleTimeString('en-GB');
+
+      checkPreAlert(now);
 
       if (!activeRingingAlarmId) {
         const dueAlarm = alarms.find(a => a.enabled && a.nextTimestamp && now >= a.nextTimestamp);
@@ -543,18 +716,20 @@
       }
     }, 500);
 
-    // 8. إطلاق الرنين لمنبه محدد
+    // 9. إطلاق الرنين وتجهيز التحدي الحسابي
     function triggerAlarm(alarm) {
+      blackoutOverlay.classList.remove('active');
       activeRingingAlarmId = alarm.id;
       ringingTitle.textContent = `${alarm.label} (${alarm.time})`;
-      ringingSub.textContent = 'المنبه يرن الآن! اختر غفوة أو إيقاف';
+      ringingSub.textContent = 'المنبه يرن الآن! حل المسألة لإيقافه';
+      generateMathChallenge();
       ringingPanel.classList.add('active');
       snoozeBtn.style.display = alarm.id === 'TEST' ? 'none' : 'block';
 
       if ('Notification' in window && Notification.permission === 'granted') {
         navigator.serviceWorker.ready.then(reg => {
           reg.showNotification(`منبه: ${alarm.label}`, {
-            body: `الساعة ${alarm.time} — اضغط لإيقاف الرنين أو عمل غفوة`,
+            body: `الساعة ${alarm.time} — حل المسألة لإيقاف الرنين`,
             vibrate: [500, 200, 500, 200, 500],
             requireInteraction: true,
             tag: 'alarm-ring-' + alarm.id
@@ -575,7 +750,7 @@
 
     function startFallbackBeep() {
       if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-      if (audioCtx.state === 'suspended') audioCtx.resume();
+      if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
       if (fallbackOscillator) clearInterval(fallbackOscillator);
 
       fallbackOscillator = setInterval(() => {
@@ -600,9 +775,10 @@
       }
       if ('vibrate' in navigator) navigator.vibrate(0);
       ringingPanel.classList.remove('active');
+      currentMathAnswer = null;
     }
 
-    // 9. غفوة 5 دقائق للمنبه اللي بيرن حالياً
+    // 10. غفوة 5 دقائق
     snoozeBtn.addEventListener('click', () => {
       silenceAudio();
       const alarm = alarms.find(a => a.id === activeRingingAlarmId);
@@ -615,8 +791,8 @@
       }
     });
 
-    // 10. إيقاف المنبه اللي بيرن (أو إعادة جدولته لو متكرر)
-    function stopCurrentRinging() {
+    // 11. إيقاف المنبه بعد التحقق من الإجابة الحسابية
+    function forceStopRingingState() {
       silenceAudio();
       const alarm = alarms.find(a => a.id === activeRingingAlarmId);
       activeRingingAlarmId = null;
@@ -626,7 +802,6 @@
         if (alarm.days.length > 0) {
           alarm.nextTimestamp = computeNextTimestamp(alarm.time, alarm.days, new Date(Date.now() + 1000));
         } else {
-          // منبه لمرة واحدة: يتم إيقافه تلقائياً بعد الرنين
           alarm.enabled = false;
           alarm.nextTimestamp = null;
         }
@@ -634,7 +809,60 @@
       }
     }
 
-    stopBtn.addEventListener('click', stopCurrentRinging);
+    stopBtn.addEventListener('click', () => {
+      const userVal = Number(mathAnswerInput.value.trim());
+      if (mathAnswerInput.value.trim() === '' || userVal !== currentMathAnswer) {
+        mathFeedbackEl.textContent = 'الإجابة غلط! جرّب تاني أو اطلب مسألة جديدة.';
+        mathAnswerInput.focus();
+        return;
+      }
+      forceStopRingingState();
+    });
+
+    // 12. وضع الشاشة السوداء الداكنة
+    blackoutBtn.addEventListener('click', async () => {
+      startBackgroundKeepAlive();
+      await requestWakeLock();
+      blackoutOverlay.classList.add('active');
+    });
+
+    exitBlackoutBtn.addEventListener('click', () => {
+      blackoutOverlay.classList.remove('active');
+    });
+
+    setInterval(() => {
+      if (blackoutOverlay.classList.contains('active')) {
+        const now = new Date();
+        blackoutClock.textContent = now.toLocaleTimeString('en-GB');
+        const activeAlarms = alarms.filter(a => a.enabled && a.nextTimestamp);
+        if (activeAlarms.length > 0) {
+          const nearest = activeAlarms.reduce((min, a) => a.nextTimestamp < min.nextTimestamp ? a : min, activeAlarms[0]);
+          const nextStr = new Date(nearest.nextTimestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+          blackoutInfo.textContent = `أقرب منبه: ${nextStr} — ${nearest.label}`;
+        } else {
+          blackoutInfo.textContent = 'لا توجد منبهات مفعّلة حالياً';
+        }
+      }
+    }, 1000);
+
+    // 13. فحص فوري عند رجوع الصفحة للظهور أو فتح الشاشة
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        if (audioCtx && audioCtx.state === 'suspended') {
+          audioCtx.resume().catch(() => {});
+        }
+        const now = Date.now();
+        if (!activeRingingAlarmId) {
+          const dueAlarm = alarms.find(a => a.enabled && a.nextTimestamp && now >= a.nextTimestamp);
+          if (dueAlarm) {
+            triggerAlarm(dueAlarm);
+          }
+        } else {
+          alarmAudio.play().catch(() => {});
+        }
+        updateBackgroundProtection();
+      }
+    });
 
     // زر التجربة
     testBtn.addEventListener('click', () => {
@@ -642,12 +870,11 @@
       triggerAlarm({
         id: 'TEST',
         time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        label: 'تجربة الصوت والإشعار',
+        label: 'تجربة الصوت والتحدي',
         tone: toneSelect.value
       });
     });
 
-    // تشغيل مبدئي عند تحميل الصفحة
     window.addEventListener('load', () => {
       renderAlarms();
       updateBackgroundProtection();
